@@ -1,0 +1,8 @@
+{
+  "name": "Botbro Training Assistant",
+  "description": "An AI-powered agent to check submissions, respond to EOD updates, summarize sessions, align curricula with job markets, and generate Scrum planning assets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

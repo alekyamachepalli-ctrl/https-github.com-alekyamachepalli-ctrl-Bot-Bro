@@ -1,0 +1,35 @@
+{
+  "entities": {
+    "Scorecard": {
+      "title": "Scorecard",
+      "description": "Records the results of a trainee's quiz session.",
+      "type": "object",
+      "properties": {
+        "traineeId": { "type": "string", "description": "The UID of the trainee." },
+        "traineeName": { "type": "string", "description": "The name of the trainee." },
+        "quizTitle": { "type": "string", "description": "The title of the quiz." },
+        "score": { "type": "number", "description": "Number of correct answers." },
+        "total": { "type": "number", "description": "Total number of questions." },
+        "timestamp": { "type": "string", "format": "date-time", "description": "When the quiz was completed." },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": { "type": "string" },
+              "selected": { "type": "string" },
+              "correct": { "type": "boolean" }
+            }
+          }
+        }
+      },
+      "required": ["traineeId", "traineeName", "quizTitle", "score", "total", "timestamp"]
+    }
+  },
+  "firestore": {
+    "scorecards/{scorecardId}": {
+      "schema": "Scorecard",
+      "description": "A collection of quiz scorecards."
+    }
+  }
+}
