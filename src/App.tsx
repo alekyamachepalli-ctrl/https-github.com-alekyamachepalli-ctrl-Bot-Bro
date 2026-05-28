@@ -26,7 +26,8 @@ import {
   Columns,
   Maximize2,
   Minimize2,
-  TableProperties
+  TableProperties,
+  Menu
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
@@ -35,6 +36,7 @@ import { geminiService, FileData } from './services/geminiService';
 import { db, auth } from './lib/firebase';
 import { collection, addDoc, serverTimestamp, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import { exportAlignmentToPDF, exportAlignmentToExcel } from './utils/exportUtils';
 
 type Module = 'submissions' | 'whatsapp' | 'summarizer' | 'curriculum' | 'scrum' | 'scorecards';
 
@@ -57,7 +59,11 @@ export default function App() {
 
   const toggleTheme = () => setIsDark(!isDark);
 
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [customKeyInput, setCustomKeyInput] = useState(() => localStorage.getItem("custom_gemini_api_key") || "");
+
   const [activeModule, setActiveModule] = useState<Module>('whatsapp');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -308,21 +314,24 @@ export default function App() {
         inlineData: {
           mimeType: f.detectedMime || f.file.type || 'application/octet-stream',
           data: f.base64
-        }
+        },
+        name: f.file.name
       }));
 
       const gTaskFiles: FileData[] = taskFiles.map((f: any) => ({
         inlineData: {
           mimeType: f.detectedMime || f.file.type || 'application/octet-stream',
           data: f.base64
-        }
+        },
+        name: f.file.name
       }));
 
       const gSubmissionFiles: FileData[] = submissionFiles.map((f: any) => ({
         inlineData: {
           mimeType: f.detectedMime || f.file.type || 'application/octet-stream',
           data: f.base64
-        }
+        },
+        name: f.file.name
       }));
 
       let res = '';
@@ -392,13 +401,13 @@ export default function App() {
       
       if (error.message?.includes("too many tokens") || error.message?.includes("large payload")) {
         errorMessage = "The combined size of the attached files is too large for the AI to process at once. Please try reducing the number of files or using smaller files (e.g., CSV instead of large Excel files).";
-      } else if (error.message?.includes("Quota exceeded")) {
-        errorMessage = "The AI quota has been reached for today. Please try again later.";
+      } else if (error.message?.includes("Quota exceeded") || error.isQuotaExceeded || error.message?.toLowerCase().includes("quota") || error.message?.includes("429")) {
+        errorMessage = "The AI quota has been exceeded for the shared system key. Please try again with smaller inputs, or configure your own free custom Gemini API Key in the Settings (top-right cog icon) to continue without limits!";
       } else if (error.message?.includes("Safety")) {
         errorMessage = "The request was flagged by the AI safety filters. Please try rephrasing the content.";
       }
       
-      setResponse(`### Error\n${errorMessage}\n\n*Technical details: ${error.message || "Unknown error"}*`);
+      setResponse(`### Error\n${errorMessage}\n\n*Technical details: ${error.message || "Unknown error"}*\n\n---\n\n💡 **Tip**: You can eliminate all rate limits by adding your own personal API key. Click the **Settings** icon in the top right to get started for free.`);
     } finally {
       setLoading(false);
     }
@@ -438,19 +447,37 @@ export default function App() {
   ];
 
   return (
-    <div className={`flex h-screen ${isDark ? 'bg-[#0a0a05] text-white' : 'bg-[#FDFCFB] text-[#1A1A1A]'} transition-colors duration-500 overflow-hidden font-sans`}>
+    <div className={`flex h-screen ${isDark ? 'bg-[#0a0a05] text-white' : 'bg-[#FDFCFB] text-[#1A1A1A]'} transition-colors duration-500 overflow-hidden font-sans relative`}>
+      {/* Sidebar Backdrop on Mobile */}
+      {isSidebarOpen && (
+        <div 
+          onClick={() => setIsSidebarOpen(false)}
+          className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-30 transition-all duration-300"
+        />
+      )}
+
       {/* Sidebar / Navigation */}
-      <aside className={`${isDark ? 'bg-[#1c1e11]' : 'bg-[#343823]'} text-white w-80 flex flex-col relative z-20 shadow-2xl overflow-hidden shrink-0 transition-all duration-500`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 w-80 flex flex-col transition-transform duration-300 transform lg:translate-x-0 ${
+        isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+      } lg:static lg:h-screen ${isDark ? 'bg-[#1c1e11]' : 'bg-[#343823]'} text-white shadow-2xl overflow-hidden shrink-0`}>
         <div className="p-8 flex items-center justify-between relative">
           <div className="flex items-center gap-4">
             <div className={`w-10 h-10 bg-olive-500 rounded-xl flex items-center justify-center rotate-6 shadow-2xl transition-transform hover:rotate-0 duration-300 shrink-0`}>
               <Bot className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h1 className="text-lg font-black tracking-tighter leading-tight font-display">Scrum Planner</h1>
-              <p className="text-[8px] font-bold opacity-40 uppercase tracking-[0.2em]">Interviews & Quizzes</p>
+              <h1 className="text-lg font-black tracking-tighter leading-tight font-display">Botbro</h1>
+              <p className="text-[8px] font-bold opacity-40 uppercase tracking-[0.2em]">AI Training Suite</p>
             </div>
           </div>
+          {/* Close Sidebar button on Mobile/Tablet */}
+          <button
+            onClick={() => setIsSidebarOpen(false)}
+            className="lg:hidden p-2 text-white/60 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+            title="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
         
         <nav className="flex-1 px-4 py-8 space-y-2 overflow-y-auto custom-scrollbar">
@@ -462,6 +489,7 @@ export default function App() {
                 setActiveModule(mod.id as Module);
                 setResponse(null);
                 setQuizData(null);
+                setIsSidebarOpen(false);
               }}
               className={`w-full flex items-center gap-4 px-4 py-4 rounded-xl transition-all duration-400 group relative overflow-hidden ${
                 activeModule === mod.id 
@@ -500,14 +528,14 @@ export default function App() {
       <main className="flex-1 flex flex-col overflow-hidden relative transition-all duration-500">
         {/* Auth Overlay if not logged in */}
         {!user && (
-          <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-8 text-center">
+          <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 md:p-8 text-center animate-fadeIn">
             <motion.div 
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className={`max-w-md p-12 rounded-[40px] ${isDark ? 'bg-[#1c1e11] border-white/10' : 'bg-white border-gray-100'} shadow-2xl`}
+              className={`max-w-md w-full p-6 md:p-12 rounded-[24px] md:rounded-[40px] ${isDark ? 'bg-[#1c1e11] border border-white/10 text-white' : 'bg-white border border-gray-100 text-[#1a1a1a]'} shadow-2xl overflow-y-auto max-h-[95vh]`}
             >
               <Bot className={`w-16 h-16 mx-auto mb-8 text-olive-500 animate-bounce`} />
-              <h2 className={`text-2xl font-display font-bold mb-4 ${isDark ? 'text-white' : 'text-gray-900'}`}>Welcome to Botbro</h2>
+              <h2 className={`text-2xl font-display font-bold mb-4`}>Welcome to Botbro</h2>
               <p className="text-gray-400 mb-10 text-sm font-medium">Please sign in to track your scores, access the intelligence core, and manage training assets.</p>
               <button 
                 onClick={login}
@@ -521,40 +549,71 @@ export default function App() {
         )}
 
         {/* Header */}
-        <header className={`h-22 px-12 border-b ${isDark ? 'bg-[#0a0a05]/80 border-white/5' : 'bg-white/80 border-gray-100'} backdrop-blur-xl z-10 flex items-center justify-between shrink-0`}>
-          <div className="flex items-center gap-6">
-            <div className="p-2.5 rounded-xl bg-black/5 shadow-inner">
-              <LayoutDashboard className={`w-5 h-5 text-olive-500`} />
+        <header className={`h-16 md:h-22 px-4 md:px-12 border-b ${isDark ? 'bg-[#0a0a05]/80 border-white/5' : 'bg-white/80 border-gray-100'} backdrop-blur-xl z-20 flex items-center justify-between shrink-0`}>
+          <div className="flex items-center gap-2 md:gap-6">
+            <button
+              onClick={() => setIsSidebarOpen(true)}
+              className="lg:hidden p-2.5 rounded-xl bg-black/5 dark:bg-white/5 hover:bg-black/10 transition-colors shrink-0"
+              title="Open Navigation Menu"
+            >
+              <Menu className="w-5 h-5 text-olive-500" />
+            </button>
+            
+            <div className="hidden sm:block p-2 md:p-2.5 rounded-xl bg-black/5 shadow-inner">
+              <LayoutDashboard className={`w-4 h-4 md:w-5 md:h-5 text-olive-500`} />
             </div>
             <div>
-              <h2 className={`text-base font-display font-bold tracking-tight ${isDark ? 'text-white' : 'text-gray-900'}`}>
+              <h2 className={`text-xs md:text-base font-display font-bold tracking-tight ${isDark ? 'text-white' : 'text-gray-900'} truncate max-w-[120px] sm:max-w-none`}>
                 {modules.find(m => m.id === activeModule)?.label}
               </h2>
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                <span className="text-[9px] font-bold opacity-40 uppercase tracking-[0.2em]">Module Active</span>
+              <div className="flex items-center gap-1 md:gap-2">
+                <div className="w-1 md:w-1.5 h-1 md:h-1.5 rounded-full bg-green-500 animate-pulse" />
+                <span className="text-[7.5px] md:text-[9px] font-bold opacity-40 uppercase tracking-[0.2em] whitespace-nowrap">Module Active</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-8">
+          <div className="flex items-center gap-1.5 md:gap-4">
+            {/* Theme Toggle Button */}
             <button 
               onClick={toggleTheme}
-              className={`p-3 rounded-2xl transition-all ${isDark ? 'bg-white/5 text-olive-400' : 'bg-black/5 text-gray-400'} hover:scale-110 active:scale-95`}
+              title="Toggle theme"
+              className={`p-2.5 md:p-3 rounded-2xl transition-all ${isDark ? 'bg-white/5 text-olive-400' : 'bg-black/5 text-gray-400'} hover:scale-110 active:scale-95`}
             >
-              {isDark ? <Palette className="w-5 h-5" /> : <Settings className="w-5 h-5" />}
+              <Palette className="w-4.5 h-4.5 md:w-5 md:h-5" />
             </button>
-            <div className="w-px h-10 bg-gray-200" />
-            <button className="flex items-center gap-3 px-6 py-3 rounded-2xl text-sm font-bold transition-all shadow-2xl hover:scale-105 active:scale-95 bg-olive-500 text-white shadow-olive-500/20">
-              <Zap className="w-4 h-4 fill-current" />
-              Pro Access
+
+            {/* API Settings Button */}
+            <button 
+              onClick={() => {
+                setCustomKeyInput(localStorage.getItem("custom_gemini_api_key") || "");
+                setShowSettingsModal(true);
+              }}
+              title="API Key Settings"
+              className={`p-2.5 md:p-3 rounded-2xl transition-all relative flex items-center justify-center ${
+                localStorage.getItem("custom_gemini_api_key") 
+                  ? "bg-green-500/10 text-green-500 hover:bg-green-500/20" 
+                  : isDark ? 'bg-white/5 text-olive-400' : 'bg-black/5 text-gray-500'
+              } hover:scale-110 active:scale-95`}
+            >
+              <Settings className="w-4.5 h-4.5 md:w-5 md:h-5" />
+              {localStorage.getItem("custom_gemini_api_key") && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-white dark:ring-[#1c1e11]" />
+              )}
+            </button>
+
+            <div className="w-px h-8 md:h-10 bg-gray-200 dark:bg-white/10" />
+            <button className="flex items-center gap-1.5 md:gap-3 px-3 py-2.5 md:px-6 md:py-3 rounded-2xl text-[11px] md:text-sm font-bold transition-all shadow-2xl hover:scale-105 active:scale-95 bg-olive-500 text-white shadow-olive-500/20">
+              <Zap className="w-3.5 h-3.5 fill-current shrink-0" />
+              <span className="hidden sm:inline">Pro Access</span>
+              <span className="inline sm:hidden">Pro</span>
             </button>
           </div>
         </header>
 
         {/* Action Center - Forms & Output */}
-        <div className="flex-1 overflow-y-auto p-12 custom-scrollbar">
-          <div className="max-w-6xl mx-auto space-y-12">
+        <div className="flex-1 overflow-y-auto p-4 md:p-12 custom-scrollbar">
+          <div className="max-w-6xl mx-auto space-y-6 md:space-y-12">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeModule}
@@ -562,11 +621,11 @@ export default function App() {
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.98, y: -20 }}
                 transition={{ duration: 0.4 }}
-                className="grid grid-cols-1 xl:grid-cols-12 gap-12"
+                className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12"
               >
                 {/* Form Side */}
-                <div className="xl:col-span-12 lg:col-span-5 space-y-8">
-                  <div className="p-10 border transition-all duration-700 bg-white border-gray-100 shadow-xl rounded-[32px]">
+                <div className="lg:col-span-5 col-span-1 space-y-6 md:space-y-8">
+                  <div className={`p-5 md:p-10 border transition-all duration-700 rounded-[24px] md:rounded-[32px] shadow-xl ${isDark ? 'bg-[#1c1e11] border-white/10 text-white' : 'bg-white border-gray-100 text-[#1a1a1a]'}`}>
                     <form onSubmit={handleSubmit} className="space-y-8">
                       {activeModule === 'submissions' && (
                         <>
@@ -640,6 +699,7 @@ export default function App() {
                               <option>Plain Text Notes</option>
                               <option>Recording Transcript</option>
                               <option>Recording Link (Youtube/GDrive)</option>
+                              <option>Video File (MP4/MOV/etc)</option>
                               <option>Attached File (Word/PDF)</option>
                             </select>
                           </FormField>
@@ -758,20 +818,20 @@ export default function App() {
                         <div className="space-y-8">
                           <div className="flex items-center justify-between px-4">
                             <h3 className="text-sm font-black uppercase tracking-widest opacity-40">Recent Activity</h3>
-                            <button onClick={fetchScorecards} className="p-2 hover:bg-white/5 rounded-xl transition-colors">
+                            <button onClick={fetchScorecards} className={`p-2 rounded-xl transition-colors ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'}`}>
                               <RotateCcw className="w-4 h-4 opacity-40 hover:opacity-100" />
                             </button>
                           </div>
                           
                           {scorecards.length === 0 ? (
-                            <div className="p-20 text-center border-2 border-dashed border-white/5 rounded-[40px] opacity-40">
+                            <div className={`p-20 text-center border-2 border-dashed rounded-[40px] opacity-40 ${isDark ? 'border-white/5' : 'border-gray-200'}`}>
                               <Award className="w-12 h-12 mx-auto mb-4" />
                               <p className="text-sm font-bold">No scorecards found yet.</p>
                             </div>
                           ) : (
                             <div className="space-y-4">
                               {scorecards.map((sc) => (
-                                <div key={sc.id} className="p-6 rounded-3xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all group">
+                                <div key={sc.id} className={`p-6 rounded-3xl border transition-all group ${isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-gray-50 border-gray-200/60 hover:bg-gray-100/80 shadow-sm'}`}>
                                   <div className="flex items-start justify-between">
                                     <div className="space-y-1">
                                       <h4 className="font-display font-bold text-lg">{sc.quizTitle}</h4>
@@ -812,32 +872,32 @@ export default function App() {
                 </div>
 
                 {/* Response Side */}
-                <div className="xl:col-span-7">
-                  <div className={`relative min-h-[600px] h-full rounded-[40px] border transition-all duration-500 ${
+                <div className="lg:col-span-7 col-span-1">
+                  <div className={`relative min-h-[400px] lg:min-h-[600px] h-full rounded-[24px] md:rounded-[40px] border transition-all duration-500 ${
                     isDark 
                     ? 'bg-black/40 border-white/10 shadow-2xl' 
                     : 'bg-white border-gray-100 shadow-2xl shadow-gray-200'
                   }`}>
                     {!response && !loading && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center p-12 text-center space-y-6">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center p-6 md:p-12 text-center space-y-6">
                         <div className={`w-28 h-28 rounded-full flex items-center justify-center bg-olive-500/5 blur-2xl absolute`} />
-                        <Bot className={`w-24 h-24 mb-4 animate-float opacity-20 text-olive-500`} />
-                        <h4 className={`text-2xl font-display font-bold tracking-tight opacity-40 ${isDark ? 'text-white' : 'text-gray-900'}`}>Awaiting Input...</h4>
-                        <p className="max-w-sm text-sm text-gray-500 leading-relaxed font-medium">Select a module and provide details on the left to generate advanced training intelligence.</p>
+                        <Bot className={`w-16 h-16 md:w-24 md:h-24 mb-4 animate-float opacity-20 text-olive-500`} />
+                        <h4 className={`text-xl md:text-2xl font-display font-bold tracking-tight opacity-40 ${isDark ? 'text-white' : 'text-gray-900'}`}>Awaiting Input...</h4>
+                        <p className="max-w-sm text-xs md:text-sm text-gray-500 leading-relaxed font-medium">Select a module and provide details on the left to generate advanced training intelligence.</p>
                       </div>
                     )}
 
                     {loading && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center p-12 overflow-hidden pointer-events-none">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center p-6 md:p-12 overflow-hidden pointer-events-none">
                         <div className="relative">
-                          <div className={`w-32 h-32 rounded-full border-b-4 border-t-4 animate-spin border-olive-500`} />
+                          <div className={`w-24 h-24 md:w-32 md:h-32 rounded-full border-b-4 border-t-4 animate-spin border-olive-500`} />
                           <div className="absolute inset-0 flex items-center justify-center">
-                            <Bot className={`w-12 h-12 animate-pulse text-olive-500`} />
+                            <Bot className={`w-8 h-8 md:w-12 md:h-12 animate-pulse text-olive-500`} />
                           </div>
                         </div>
                         <div className="mt-8 space-y-2 text-center">
-                          <p className={`text-lg font-display font-bold tracking-widest uppercase animate-pulse text-olive-500`}>Analyzing Data</p>
-                          <p className="text-xs text-gray-400 font-medium tracking-[0.2em]">Consulting the intelligence core...</p>
+                          <p className={`text-base md:text-lg font-display font-bold tracking-widest uppercase animate-pulse text-olive-500`}>Analyzing Data</p>
+                          <p className="text-[10px] md:text-xs text-gray-400 font-medium tracking-[0.2em]">Consulting the intelligence core...</p>
                         </div>
                       </div>
                     )}
@@ -848,11 +908,11 @@ export default function App() {
                         animate={{ opacity: 1 }}
                         className="h-full flex flex-col"
                       >
-                        <div className="px-10 py-6 border-b border-white/10 flex items-center justify-between shrink-0">
-                          <div className="flex items-center gap-6">
+                        <div className="px-4 md:px-10 py-4 md:py-6 border-b border-white/10 flex flex-wrap gap-4 items-center justify-between shrink-0">
+                          <div className="flex flex-wrap items-center gap-3 md:gap-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-3 h-3 rounded-full bg-green-500 ring-4 ring-green-500/20" />
-                              <span className="text-[11px] font-bold uppercase tracking-[0.3em] opacity-40">Intelligence Ready</span>
+                              <div className="w-3 h-3 rounded-full bg-green-500 ring-4 ring-green-500/20 shrink-0" />
+                              <span className="text-[11px] font-bold uppercase tracking-[0.3em] opacity-40 whitespace-nowrap">Intelligence Ready</span>
                             </div>
                             
                             {activeModule === 'summarizer' && (
@@ -869,7 +929,7 @@ export default function App() {
                                 </button>
                                 <button
                                   onClick={() => setSummaryTab('chat')}
-                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 ${
+                                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 ${
                                     summaryTab === 'chat' 
                                       ? 'bg-olive-500 text-white shadow-md' 
                                       : 'opacity-40 hover:opacity-100 text-[#1A1A1A] dark:text-gray-300'
@@ -881,40 +941,67 @@ export default function App() {
                               </div>
                             )}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2 justify-end">
+                            {activeModule === 'curriculum' && (
+                              <>
+                                <button
+                                  onClick={() => exportAlignmentToPDF(response, topic || 'Marketing')}
+                                  className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2.5 rounded-xl border border-olive-500/20 bg-olive-500/5 hover:bg-olive-500/10 text-olive-600 dark:text-olive-400 dark:border-white/10 dark:hover:bg-white/10 transition-all font-bold text-[11px] md:text-xs shrink-0 cursor-pointer"
+                                  title="Export to professional PDF Report"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                                  <span>Export PDF</span>
+                                </button>
+                                <button
+                                  onClick={() => exportAlignmentToExcel(response, topic || 'Marketing')}
+                                  className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2.5 rounded-xl border border-olive-500/20 bg-olive-500/5 hover:bg-olive-500/10 text-olive-600 dark:text-olive-400 dark:border-white/10 dark:hover:bg-white/10 transition-all font-bold text-[11px] md:text-xs shrink-0 cursor-pointer"
+                                  title="Export to structured Excel Spreadsheet"
+                                >
+                                  <TableProperties className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                                  <span>Export Excel</span>
+                                </button>
+                              </>
+                            )}
                              <button
                               onClick={handleCopy}
-                              className={`flex items-center gap-2 px-6 py-3 rounded-2xl transition-all font-bold text-xs ${
+                              className={`flex items-center gap-2 px-4 py-2.5 md:px-6 md:py-3 rounded-xl md:rounded-2xl transition-all font-bold text-xs ${
                                 copied 
                                 ? 'bg-green-500 text-white shadow-xl shadow-green-500/20' 
-                                : `bg-white/5 hover:bg-white/10 border border-white/10 text-olive-500`
+                                : isDark 
+                                  ? 'bg-white/5 hover:bg-white/10 border border-white/10 text-olive-400' 
+                                  : 'bg-gray-50 hover:bg-gray-100 border border-gray-200 text-olive-600'
                               }`}
                             >
                               {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                              {copied ? 'Copied' : 'Copy Result'}
+                              <span>{copied ? 'Copied' : 'Copy Result'}</span>
                             </button>
                             <button
                               onClick={() => setResponse(null)}
                               className="p-3 hover:bg-red-500/10 rounded-2xl transition-colors group"
+                              title="Clear response"
                             >
                               <X className="w-4 h-4 text-gray-500 group-hover:text-red-500" />
                             </button>
                           </div>
                         </div>
-                        <div className="flex-1 overflow-y-auto p-12 custom-scrollbar">
+                        <div className="flex-1 overflow-y-auto p-4 md:p-12 custom-scrollbar">
                           {activeModule === 'scrum' && quizData && (
                             <div className="mb-8 flex flex-wrap gap-3 items-center justify-end">
                               <button 
                                 onClick={downloadCSV}
-                                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-bold text-[10px] uppercase tracking-widest text-olive-500`}
+                                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all font-display font-bold text-[10px] uppercase tracking-widest text-olive-500 border ${
+                                  isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                                }`}
                               >
                                 <Upload className="w-3 h-3 rotate-180" />
                                 Download CSV
                               </button>
-
+ 
                               <button 
                                 onClick={() => window.print()}
-                                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-display font-bold text-[10px] uppercase tracking-widest text-olive-500`}
+                                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all font-display font-bold text-[10px] uppercase tracking-widest text-olive-500 border ${
+                                  isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                                }`}
                               >
                                 <FileText className="w-3 h-3" />
                                 Save as PDF
@@ -947,7 +1034,7 @@ export default function App() {
                           )}
 
                           {activeModule === 'scrum' && quizData && !quizCompleted && currentQuizIndex >= 0 && (
-                            <div className="mb-12 p-8 rounded-[32px] bg-white/5 border border-white/10 shadow-inner">
+                            <div className={`mb-12 p-8 rounded-[32px] border shadow-inner ${isDark ? 'bg-white/5 border-white/10' : 'bg-gray-50 border-gray-100'}`}>
                               <div className="flex items-center justify-between mb-8">
                                 <div className="space-y-1">
                                   <h3 className="text-sm font-black uppercase tracking-widest opacity-40">Interactive Quiz</h3>
@@ -977,7 +1064,11 @@ export default function App() {
                                         saveScorecard(isCorrect ? quizScore + 1 : quizScore);
                                       }
                                     }}
-                                    className="w-full p-6 text-left rounded-2xl bg-white/5 border border-white/10 hover:border-currentColor transition-all hover:bg-white/10 font-medium text-sm group flex items-center justify-between"
+                                    className={`w-full p-6 text-left rounded-2xl border transition-all font-medium text-sm group flex items-center justify-between ${
+                                      isDark 
+                                        ? 'bg-white/5 border-white/10 hover:border-olive-500 hover:bg-white/10' 
+                                        : 'bg-gray-50 border-gray-200/60 hover:bg-gray-100 hover:border-olive-500 shadow-sm'
+                                    }`}
                                   >
                                     <span>{option}</span>
                                     <ChevronRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -988,7 +1079,9 @@ export default function App() {
                           )}
                           
                           {activeModule === 'scrum' && quizCompleted && (
-                             <div className="mb-12 p-12 rounded-[40px] bg-white/5 border border-white/10 text-center space-y-8 relative overflow-hidden">
+                             <div className={`mb-12 p-12 rounded-[40px] border text-center space-y-8 relative overflow-hidden ${
+                               isDark ? 'bg-white/5 border-white/10' : 'bg-gray-50 border-gray-200/60 shadow-md'
+                             }`}>
                                <div className={`absolute inset-0 bg-gradient-to-b from-olive-500/5 to-transparent pointer-events-none`} />
                                <Award className={`w-20 h-20 mx-auto text-olive-500 animate-bounce`} />
                                <div>
@@ -1112,9 +1205,13 @@ export default function App() {
                                  
                                  {isChatLoading && (
                                    <div className="flex justify-start">
-                                     <div className={`p-4 rounded-3xl bg-white/5 border border-white/10 text-white rounded-bl-none flex items-center gap-2`}>
+                                     <div className={`p-4 rounded-3xl rounded-bl-none flex items-center gap-2 border ${
+                                       isDark 
+                                         ? 'bg-white/5 border-white/10 text-white' 
+                                         : 'bg-gray-50 border-gray-200 text-[#1A1A1A] shadow-sm'
+                                     }`}>
                                        <Loader2 className="w-4 h-4 animate-spin text-olive-500" />
-                                       <span className="text-xs font-medium text-gray-400">Thinking...</span>
+                                       <span className="text-xs font-medium opacity-60">Thinking...</span>
                                      </div>
                                    </div>
                                  )}
@@ -1161,6 +1258,118 @@ export default function App() {
         </div>
       </main>
 
+      {/* Settings Modal (Gemini API Key Control) */}
+      <AnimatePresence>
+        {showSettingsModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-8">
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className={`max-w-md w-full p-8 rounded-[32px] ${isDark ? 'bg-[#1c1e11] border border-white/10 text-white' : 'bg-white border border-gray-100 text-[#1a1a1a]'} shadow-2xl space-y-6`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-olive-500/10 text-olive-500 rounded-2xl">
+                    <Settings className="w-6 h-6 animate-spin-slow" />
+                  </div>
+                  <div>
+                    <h3 className="font-display font-bold text-lg">Settings</h3>
+                    <p className="text-[9px] uppercase tracking-[0.2em] opacity-40">Intelligence Configuration</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setShowSettingsModal(false)}
+                  className="p-2 hover:bg-black/5 rounded-full transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider opacity-60">Gemini Pro API Key</label>
+                  <p className="text-[11.5px] leading-relaxed opacity-70">
+                    By default, this application uses a shared, server-side API key. Due to high usage, it can occasionally hit Google's **Quota Limits (429 rate limit error)**.
+                  </p>
+                  <p className="text-[11.5px] leading-relaxed opacity-70">
+                    To resolve this and avoid any interruptions, configure your **personal Gemini API Key** below. It will be stored securely in your browser's private local storage and sent safely to the server only for your requests.
+                  </p>
+                </div>
+
+                <div className="relative">
+                  <input 
+                    type="password"
+                    placeholder="AIzaSy..."
+                    value={customKeyInput}
+                    onChange={(e) => setCustomKeyInput(e.target.value)}
+                    className={`w-full p-4 pr-12 rounded-2xl text-xs font-mono outline-none border transition-all ${
+                      isDark 
+                        ? 'bg-black/20 border-white/10 focus:border-olive-500 text-white' 
+                        : 'bg-gray-50 border-gray-100 focus:border-olive-500 text-gray-900'
+                    }`}
+                  />
+                  {customKeyInput && (
+                    <button 
+                      onClick={() => setCustomKeyInput("")}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 p-1 hover:bg-black/10 rounded-full text-gray-400"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex gap-2 text-[10px] items-center text-gray-400">
+                  <span>Don't have a key? Create one for free at</span>
+                  <a 
+                    href="https://aistudio.google.com/" 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="text-olive-500 font-bold hover:underline"
+                  >
+                    Google AI Studio
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex gap-4 pt-4 border-t border-white/5">
+                <button 
+                  onClick={() => {
+                    localStorage.removeItem("custom_gemini_api_key");
+                    setCustomKeyInput("");
+                    setShowSettingsModal(false);
+                  }}
+                  className={`flex-1 py-3.5 rounded-2xl text-xs font-bold transition-all border ${
+                    isDark 
+                      ? 'border-white/10 hover:bg-white/5 text-white/60 hover:text-white' 
+                      : 'border-gray-200 hover:bg-gray-50 text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  Use Shared Key
+                </button>
+                <button 
+                  onClick={() => {
+                    const cleanKey = customKeyInput.trim();
+                    if (cleanKey.startsWith("AIzaSy") || cleanKey.length > 20) {
+                      localStorage.setItem("custom_gemini_api_key", cleanKey);
+                      setShowSettingsModal(false);
+                    } else if (!cleanKey) {
+                      localStorage.removeItem("custom_gemini_api_key");
+                      setShowSettingsModal(false);
+                    } else {
+                      alert("Please double check your API Key. Valid keys generally start with 'AIzaSy' and are about 39 characters long.");
+                    }
+                  }}
+                  className="flex-1 py-3.5 rounded-2xl text-xs font-bold transition-all bg-olive-500 hover:scale-105 duration-300 text-white shadow-lg"
+                >
+                  Save API Key
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Global CSS Overrides */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=Space+Grotesk:wght@500;700;800&family=JetBrains+Mono&family=Outfit:wght@300;400;600;800&family=Fraunces:opsz,wght@9..144,400;700&display=swap');
@@ -1171,6 +1380,25 @@ export default function App() {
           --font-mono: 'JetBrains Mono', monospace;
           --font-geometric: 'Outfit', sans-serif;
           --font-serif: 'Fraunces', serif;
+
+          --input-bg: rgba(0, 0, 0, 0.02);
+          --input-border: rgba(0, 0, 0, 0.05);
+          --input-focus-bg: #ffffff;
+          --input-focus-border: #8F9779;
+          --input-text: #1a1a1a;
+          --select-option-bg: #ffffff;
+          --select-option-text: #1a1a1a;
+        }
+
+        /* Dark Theme custom CSS variables */
+        html.dark, .dark {
+          --input-bg: rgba(255, 255, 255, 0.05);
+          --input-border: rgba(255, 255, 255, 0.1);
+          --input-focus-bg: rgba(255, 255, 255, 0.08);
+          --input-focus-border: #8F9779;
+          --input-text: #ffffff;
+          --select-option-bg: #1c1e11;
+          --select-option-text: #ffffff;
         }
 
         .font-sans { font-family: var(--font-sans); }
@@ -1191,32 +1419,36 @@ export default function App() {
           width: 100%;
           min-height: 80px;
           padding: 1.5rem;
-          background: rgba(0, 0, 0, 0.02);
-          border: 1px solid rgba(0, 0, 0, 0.05);
+          background: var(--input-bg);
+          border: 1px solid var(--input-border);
           border-radius: 24px;
           font-size: 0.875rem;
           line-height: 1.6;
           outline: none;
           transition: all 0.3s;
-          color: inherit;
+          color: var(--input-text);
         }
         .input-base:focus {
-          border-color: orange;
-          background: white;
-          box-shadow: 0 0 40px rgba(0,0,0,0.05);
+          border-color: var(--input-focus-border);
+          background: var(--input-focus-bg);
+          box-shadow: 0 0 40px rgba(143, 151, 121, 0.15);
         }
 
         .select-base {
           width: 100%;
           padding: 1.25rem 1.5rem;
-          background: rgba(0, 0, 0, 0.02);
-          border: 1px solid rgba(0, 0, 0, 0.05);
+          background: var(--input-bg);
+          border: 1px solid var(--input-border);
           border-radius: 24px;
           font-size: 0.875rem;
           outline: none;
-          color: inherit;
+          color: var(--input-text);
           appearance: none;
           cursor: pointer;
+        }
+        .select-base option {
+          background-color: var(--select-option-bg);
+          color: var(--select-option-text);
         }
 
         @keyframes float {
@@ -1232,6 +1464,7 @@ export default function App() {
         .prose li { margin-bottom: 0.75rem; opacity: 0.8; }
         .prose blockquote { border-left: 4px solid currentColor; padding: 1.5rem 2rem; background: rgba(255,255,255,0.03); border-radius: 0 24px 24px 0; font-style: italic; opacity: 0.7; }
         .prose code { background: rgba(0,0,0,0.05); padding: 0.2rem 0.5rem; border-radius: 0.5rem; font-size: 0.9em; }
+        .dark .prose code { background: rgba(255,255,255,0.08); }
         .prose pre { background: #0F172A; padding: 2rem; border-radius: 2rem; overflow-x: auto; margin: 2rem 0; box-shadow: 0 20px 50px rgba(0,0,0,0.2); }
       `}</style>
     </div>
